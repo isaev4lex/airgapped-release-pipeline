@@ -3,6 +3,8 @@
 FROM cgr.dev/chainguard/python@sha256:f9787fd8b83bff1c880282e2b9f6cb218dc1125492dd16b000e161e7fa7371a1 AS deps
 # In the bank this points at the internal PyPI mirror; pinned hashes mean the mirror need not be trusted.
 ARG PIP_INDEX_URL=https://pypi.org/simple
+# Set by the build from the commit time: hash-based .pyc files and fixed timestamps keep the image reproducible.
+ARG SOURCE_DATE_EPOCH
 WORKDIR /app
 COPY requirements.txt .
 # The venv gets no pip of its own, so no package manager reaches the runtime image.
