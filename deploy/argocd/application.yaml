@@ -1,0 +1,46 @@
+# Lives in the prod zone. Argo CD pulls from the prod-zone GitOps repo, so nothing outside
+# the domain ever pushes into the cluster, and it syncs only commits signed by the pull agent.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: banking
+  namespace: argocd
+spec:
+  sourceRepos:
+    - https://git.prod.internal/platform/health-service-gitops.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: banking-health
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+  namespaceResourceWhitelist:
+    - { group: "", kind: ConfigMap }
+    - { group: "", kind: Service }
+    - { group: "", kind: ServiceAccount }
+    - { group: apps, kind: Deployment }
+    - { group: networking.k8s.io, kind: NetworkPolicy }
+    - { group: policy, kind: PodDisruptionBudget }
+  signatureKeys:
+    - keyID: 4AEE18F83AFDEB23  # GPG key of the prod pull agent (placeholder)
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: health-service
+  namespace: argocd
+spec:
+  project: banking
+  source:
+    repoURL: https://git.prod.internal/platform/health-service-gitops.git
+    targetRevision: main
+    path: deploy/k8s/overlays/prod
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: banking-health
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true

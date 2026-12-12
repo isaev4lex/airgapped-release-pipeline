@@ -1,0 +1,47 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../prod
+patches:
+  # The restricted-v2 SCC assigns a UID/GID from the namespace range; a fixed UID is rejected.
+  - target:
+      kind: Deployment
+      name: health-service
+    patch: |-
+      - op: remove
+        path: /spec/template/spec/securityContext/runAsUser
+      - op: remove
+        path: /spec/template/spec/securityContext/runAsGroup
+      - op: remove
+        path: /spec/template/spec/securityContext/fsGroup
+      - op: add
+        path: /metadata/annotations
+        value:
+          checkov.io/skip1: CKV_K8S_40=restricted-v2 SCC injects a namespace-range UID (1000000000+)
+  # OpenShift router and DNS run in their own namespaces; DNS listens on 5353.
+  - target:
+      kind: NetworkPolicy
+      name: allow-ingress-controller
+    patch: |-
+      - op: replace
+        path: /spec/ingress/0/from
+        value:
+          - namespaceSelector:
+              matchLabels:
+                network.openshift.io/policy-group: ingress
+  - target:
+      kind: NetworkPolicy
+      name: allow-dns
+    patch: |-
+      - op: replace
+        path: /spec/egress/0
+        value:
+          to:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: openshift-dns
+          ports:
+            - protocol: UDP
+              port: 5353
+            - protocol: TCP
+              port: 5353

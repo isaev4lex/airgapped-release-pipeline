@@ -1,0 +1,12 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: banking-health
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: banking-health
+    includeSelectors: false
+resources:
+  - namespace.yaml
+  - config.yaml
+  - workload.yaml
+  - network-policy.yaml

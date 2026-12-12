@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: health-service
+automountServiceAccountToken: false
+---
+# Non-secret connection settings, read natively by libpq. The password and CA certificate
+# live in the Secret "health-service-db", provisioned by the platform secret store.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: health-service-db
+data:
+  PGHOST: core-db.banking.internal
+  PGPORT: "5432"
+  PGDATABASE: accounts
+  PGUSER: svc_health
+  PGAPPNAME: health-service
+  PGSSLMODE: verify-full
+  PGSSLROOTCERT: /var/run/secrets/db/ca.crt
+  PGCONNECT_TIMEOUT: "2"
+  DB_PASSWORD_FILE: /var/run/secrets/db/password

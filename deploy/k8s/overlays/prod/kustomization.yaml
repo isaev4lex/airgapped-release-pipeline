@@ -1,0 +1,24 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+# release.env is the only file the prod pull agent writes. It pins the verified digest and
+# also lands in the cluster as an audit record of what is running and where it came from.
+configMapGenerator:
+  - name: health-service-release
+    namespace: banking-health
+    envs:
+      - release.env
+    options:
+      disableNameSuffixHash: true
+replacements:
+  - source:
+      kind: ConfigMap
+      name: health-service-release
+      fieldPath: data.image
+    targets:
+      - select:
+          kind: Deployment
+          name: health-service
+        fieldPaths:
+          - spec.template.spec.containers.[name=app].image
