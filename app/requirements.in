@@ -1,0 +1,4 @@
+flask
+psycopg[binary]
+# Pinned on purpose: CVE-2024-49768 (Critical) demonstrates the SCA gate and the exception workflow.
+waitress==3.0.0
