@@ -23,7 +23,7 @@ flowchart LR
     G3 --> S["SBOM, SHA256SUMS,<br/>cosign signature"]
   end
   subgraph D["DMZ staging"]
-    BUNDLE[["signed bundle<br/>image.oci.tar, sbom, release.json"]]
+    BUNDLE[["signed bundle<br/>image, SBOM, manifest"]]
   end
   subgraph P["Prod zone: no inbound access"]
     direction TB
@@ -32,7 +32,7 @@ flowchart LR
   end
   DB -. "read-only mount" .-> G2
   S -- "one-way publish" --> BUNDLE
-  AG -- "outbound pull" --> BUNDLE
+  BUNDLE -- "pulled by prod (outbound only)" --> AG
 ```
 
 Nothing crosses a zone boundary against the firewall: the build zone only writes to the DMZ, and the prod zone only reads from it. The prod zone verifies against [`security/cosign.pub`](security/cosign.pub), a code-owned key the build job cannot replace; the matching private key exists only as a protected CI secret (a KMS or HSM key in the bank), and nothing shipped inside the bundle is trusted.
