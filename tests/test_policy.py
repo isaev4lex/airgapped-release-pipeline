@@ -70,6 +70,10 @@ class RegisterPolicyTest(unittest.TestCase):
         self.assertRejected(exception(compensating_controls=[]), "compensating_controls")
         self.assertRejected(exception(compensating_controls=[" "]), "non-empty strings")
 
+    def test_whitespace_only_text_fails(self):
+        self.assertRejected(exception(ticket="  "), "'ticket' must be")
+        self.assertRejected(exception(id="CVE-2024-49768\n"), "exactly one CVE")
+
     def test_duplicates_fail(self):
         errors = cve_exceptions.validate([exception(), exception()], TODAY)
         self.assertTrue(any("duplicate" in e for e in errors), errors)

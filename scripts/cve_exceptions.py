@@ -15,9 +15,9 @@ from pathlib import Path
 
 MAX_VALIDITY = dt.timedelta(days=30)
 EXPIRY_WARNING = dt.timedelta(days=7)
-ADVISORY_ID = re.compile(r"^(CVE-\d{4}-\d{4,}|GHSA(-[23456789cfghjmpqrvwx]{4}){3})$")
+ADVISORY_ID = re.compile(r"(CVE-\d{4}-\d{4,}|GHSA(-[23456789cfghjmpqrvwx]{4}){3})", re.ASCII)
 # A purl pinned to one exact version: no wildcards, ranges or missing versions.
-EXACT_PURL = re.compile(r"^pkg:[a-z][a-z0-9.+-]*/[A-Za-z0-9._~%/-]+@[A-Za-z0-9._+!~-]+$")
+EXACT_PURL = re.compile(r"pkg:[a-z][a-z0-9.+-]*/[A-Za-z0-9._~%/-]+@[A-Za-z0-9._+!~-]+", re.ASCII)
 FIELDS = {
     "id": str,
     "purl": str,
@@ -35,13 +35,14 @@ def entry_errors(entry: dict, today: dt.date) -> list[str]:
     errors = [f"unknown field '{key}'" for key in sorted(entry.keys() - FIELDS.keys())]
     for key, kind in FIELDS.items():
         # type() rather than isinstance(): a TOML datetime must not pass as a date.
-        if type(entry.get(key)) is not kind or not entry[key]:
+        value = entry.get(key)
+        if type(value) is not kind or not value or (kind is str and not value.strip()):
             errors.append(f"'{key}' must be a non-empty {kind.__name__}")
     if errors:
         return errors
-    if not ADVISORY_ID.match(entry["id"]):
+    if not ADVISORY_ID.fullmatch(entry["id"]):
         errors.append("'id' must name exactly one CVE or GHSA advisory")
-    if not EXACT_PURL.match(entry["purl"]):
+    if not EXACT_PURL.fullmatch(entry["purl"]):
         errors.append("'purl' must pin one package to one exact version")
     if not all(isinstance(c, str) and c.strip() for c in entry["compensating_controls"]):
         errors.append("'compensating_controls' must list non-empty strings")

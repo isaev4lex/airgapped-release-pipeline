@@ -1,0 +1,11 @@
+# Fixture for `make prove`: a fully governed entry whose validity window has already closed.
+[[exception]]
+id = "CVE-2024-49768"
+purl = "pkg:pypi/waitress@3.0.0"
+ticket = "RISK-2026-0007"
+reason = "Fixture: exception that expired in January 2026."
+compensating_controls = ["Ingress restricted by NetworkPolicy"]
+requested_by = "dev.team-payments"
+approved_by = "appsec.oncall"
+approved_on = 2026-01-01
+expires_on = 2026-01-15

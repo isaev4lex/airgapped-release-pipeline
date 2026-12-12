@@ -14,10 +14,12 @@ def main() -> int:
     parser.add_argument("release_dir", type=Path)
     parser.add_argument("--service", required=True)
     parser.add_argument("--commit", required=True)
+    parser.add_argument("--source-time", type=int, required=True, help="commit time, orders releases")
     args = parser.parse_args()
 
     digest = oci_manifest_digest(args.release_dir / "image.oci.tar")
-    release = {"service": args.service, "source_commit": args.commit, "image_digest": digest}
+    release = {"service": args.service, "source_commit": args.commit,
+               "source_time": args.source_time, "image_digest": digest}
     (args.release_dir / "release.json").write_text(json.dumps(release, indent=2) + "\n")
 
     sums = "".join(f"{sha256(args.release_dir / name)}  {name}\n" for name in PAYLOAD)

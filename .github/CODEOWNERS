@@ -1,7 +1,9 @@
-# Exceptions, scanner policy and pipeline definitions need AppSec review. With branch
-# protection "Require review from Code Owners", a developer cannot approve their own exception.
+# Everything needs a code-owner review, including files the scanners would auto-load
+# (trivy.yaml, .checkov.yaml), overlays, tests and the Dockerfile. With branch protection
+# "Require review from Code Owners" plus two approvals, nobody approves their own change.
+# In the bank: security/, scripts/, deploy/ and .github/ map to AppSec, the rest to the team.
+*                         @isaev4lex
 /security/                @isaev4lex
 /scripts/                 @isaev4lex
+/deploy/                  @isaev4lex
 /.github/                 @isaev4lex
-/Makefile                 @isaev4lex
-/deploy/k8s/base/         @isaev4lex

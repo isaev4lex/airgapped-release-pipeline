@@ -25,6 +25,7 @@ from artifact import PAYLOAD, sha256  # noqa: E402
 COSIGN = shlex.split(os.environ.get("COSIGN", "cosign"))
 SIGNING_CONFIG = ROOT / "security/sigstore-offline.json"
 COMMIT = "a" * 40
+SOURCE_TIME = 1765500000
 
 
 def cosign(*args):
@@ -62,13 +63,13 @@ class ProdPullAgentTest(unittest.TestCase):
         shutil.rmtree(cls.tmp)
 
     @classmethod
-    def make_bundle(cls, name, key, claimed_digest=None):
+    def make_bundle(cls, name, key, **overrides):
         bundle = cls.tmp / name
         bundle.mkdir()
         digest = write_oci_archive(bundle / "image.oci.tar")
         (bundle / "sbom.cdx.json").write_text('{"bomFormat": "CycloneDX"}')
         release = {"service": "health-service", "source_commit": COMMIT,
-                   "image_digest": claimed_digest or digest}
+                   "source_time": SOURCE_TIME, "image_digest": digest, **overrides}
         (bundle / "release.json").write_text(json.dumps(release))
         write_sums(bundle)
         cosign("sign-blob", "--yes", "--key", str(cls.tmp / f"{key}.key"),
@@ -81,8 +82,10 @@ class ProdPullAgentTest(unittest.TestCase):
         shutil.copytree(self.good, staged)
         return staged
 
-    def run_agent(self, staging):
+    def run_agent(self, staging, running=None):
         gitops = Path(tempfile.mkdtemp(dir=self.tmp))
+        if running:
+            (gitops / "release.env").write_text(running)
         result = subprocess.run(
             [sys.executable, str(ROOT / "scripts/prod_pull_agent.py"), "--staging", str(staging),
              "--trusted-key", str(self.tmp / "trusted.pub"), "--gitops-dir", str(gitops),
@@ -91,16 +94,19 @@ class ProdPullAgentTest(unittest.TestCase):
         )
         return result, gitops / "release.env"
 
-    def assertRejected(self, staging, reason):
-        result, pin = self.run_agent(staging)
+    def assertRejected(self, staging, reason, running=None):
+        result, pin = self.run_agent(staging, running)
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn(reason, result.stderr)
-        self.assertFalse(pin.exists(), "a rejected release must never be pinned")
+        if running:
+            self.assertEqual(pin.read_text(), running, "a rejected release must not change the pin")
+        else:
+            self.assertFalse(pin.exists(), "a rejected release must never be pinned")
 
     def test_release_manifest_records_the_archive_digest(self):
         bundle = self.staged_copy()
         subprocess.run([sys.executable, str(ROOT / "scripts/release_manifest.py"), str(bundle),
-                        "--service", "health-service", "--commit", COMMIT],
+                        "--service", "health-service", "--commit", COMMIT, "--source-time", str(SOURCE_TIME)],
                        check=True, capture_output=True, timeout=30)
         release = json.loads((bundle / "release.json").read_text())
         self.assertEqual(release["image_digest"], write_oci_archive(self.tmp / "reference.tar"))
@@ -140,8 +146,27 @@ class ProdPullAgentTest(unittest.TestCase):
                             "signature verification failed")
 
     def test_signed_release_with_wrong_image_digest_is_rejected(self):
-        self.assertRejected(self.make_bundle("wrong-digest", key="trusted", claimed_digest="sha256:" + "f" * 64),
+        self.assertRejected(self.make_bundle("wrong-digest", key="trusted", image_digest="sha256:" + "f" * 64),
                             "does not match release.json")
+
+    def test_signed_bundle_for_another_service_is_rejected(self):
+        self.assertRejected(self.make_bundle("other-service", key="trusted", service="payments-api"),
+                            "this agent deploys 'health-service'")
+
+    def test_build_from_a_dirty_tree_is_rejected(self):
+        self.assertRejected(self.make_bundle("dirty", key="trusted", source_commit=COMMIT + "-dirty"),
+                            "'source_commit' is missing or malformed")
+
+    def test_replay_of_an_older_release_is_rejected(self):
+        running = f"image=registry/health-service@sha256:{'e' * 64}\nsource_time={SOURCE_TIME + 60}\n"
+        self.assertRejected(self.good, "older than the running release", running=running)
+
+    def test_rerun_of_the_pinned_release_is_a_no_op(self):
+        first, pin = self.run_agent(self.good)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        again, _ = self.run_agent(self.good, running=pin.read_text())
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertIn("already pinned", again.stdout)
 
 
 if __name__ == "__main__":
