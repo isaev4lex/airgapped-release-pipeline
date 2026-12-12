@@ -1,0 +1,7 @@
+# Exceptions, scanner policy and pipeline definitions need AppSec review. With branch
+# protection "Require review from Code Owners", a developer cannot approve their own exception.
+/security/                @isaev4lex
+/scripts/                 @isaev4lex
+/.github/                 @isaev4lex
+/Makefile                 @isaev4lex
+/deploy/k8s/base/         @isaev4lex

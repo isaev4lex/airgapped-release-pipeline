@@ -1,0 +1,121 @@
+# Each job stands in for a zone. GitHub-hosted runners play the self-hosted ones
+# ([self-hosted, build-zone] and [self-hosted, prod-zone] in the bank); every scanner still
+# runs in a container with --network none, so the air gap is enforced, not assumed.
+name: release-pipeline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TRIVY_CACHE: ${{ github.workspace }}/.cache/trivy
+  DB_CACHE_KEY: trivy-db-${{ github.run_id }}
+
+jobs:
+  mirror:
+    name: "Mirror zone: refresh vulnerability DB"
+    # The only job with egress. In the bank: a scheduled job feeding a read-only share.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make mirror
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/trivy
+          key: ${{ env.DB_CACHE_KEY }}
+
+  iac:
+    name: "Build zone: IaC and config scan"
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make iac
+
+  test:
+    name: "Build zone: unit tests"
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - run: make test
+
+  sca:
+    name: "Build zone: offline SCA gate"
+    needs: mirror
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/trivy
+          key: ${{ env.DB_CACHE_KEY }}
+          fail-on-cache-miss: true
+      - run: make sca
+      - name: Prove the SCA controls fail closed
+        run: make prove
+
+  build:
+    name: "Build zone: build, scan, sign, stage to DMZ"
+    needs: [iac, test, sca]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/trivy
+          key: ${{ env.DB_CACHE_KEY }}
+          fail-on-cache-miss: true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Ephemeral per-run key for the demo. In the bank: COSIGN_KEY=hashivault://release-signing.
+      - run: make keys
+      - run: make build sign stage
+      - name: Publish to DMZ staging (one-way)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dmz-staging
+          path: build/dmz-staging/
+          retention-days: 7
+      - name: Hand the public key to the prod zone out of band
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: prod-trust-anchor
+          path: .keys/cosign.pub
+          retention-days: 7
+
+  deploy:
+    name: "Prod zone: pull, verify, promote via GitOps"
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dmz-staging
+          path: build/dmz-staging
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: prod-trust-anchor
+          path: trust
+      - run: make deploy COSIGN_PUB=trust/cosign.pub
